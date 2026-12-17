@@ -5,6 +5,7 @@ import { StudentProfile } from '../models/StudentProfile.js';
 import { SavedJob } from '../models/SavedJob.js';
 import { Application } from '../models/Application.js';
 import { calculateJobMatch } from '../services/aiService.js';
+import { escapeRegex } from '../utils/regex.js';
 
 // Create a Job (Recruiter only, requires verified company)
 export const createJob = async (req, res, next) => {
@@ -62,8 +63,12 @@ export const createJob = async (req, res, next) => {
       salary: salary || { min: 0, max: 0, currency: 'INR', period: 'LPA' },
       stipend: stipend || { amount: 0, period: 'per month' },
       experience: experience || '0-1 years',
-      requiredSkills: Array.isArray(requiredSkills) ? requiredSkills : (requiredSkills ? requiredSkills.split(',').map((s) => s.trim()) : []),
-      preferredSkills: Array.isArray(preferredSkills) ? preferredSkills : (preferredSkills ? preferredSkills.split(',').map((s) => s.trim()) : []),
+      requiredSkills: Array.isArray(requiredSkills)
+        ? requiredSkills.map((s) => String(s).trim()).filter(Boolean)
+        : (requiredSkills ? requiredSkills.split(',').map((s) => s.trim()).filter(Boolean) : []),
+      preferredSkills: Array.isArray(preferredSkills)
+        ? preferredSkills.map((s) => String(s).trim()).filter(Boolean)
+        : (preferredSkills ? preferredSkills.split(',').map((s) => s.trim()).filter(Boolean) : []),
       deadline: new Date(deadline),
       openings: Number(openings) || 1,
       status: 'Active',
@@ -108,20 +113,20 @@ export const getJobs = async (req, res, next) => {
       filter.workMode = workMode;
     }
     if (location) {
-      filter.location = new RegExp(location, 'i');
+      filter.location = new RegExp(escapeRegex(location), 'i');
     }
     if (experience) {
-      filter.experience = new RegExp(experience, 'i');
+      filter.experience = new RegExp(escapeRegex(experience), 'i');
     }
     if (minSalary) {
       filter['salary.min'] = { $gte: Number(minSalary) };
     }
     if (skill) {
-      filter.requiredSkills = { $in: [new RegExp(skill, 'i')] };
+      filter.requiredSkills = { $in: [new RegExp(escapeRegex(skill), 'i')] };
     }
 
     if (search) {
-      const searchRegex = new RegExp(search, 'i');
+      const searchRegex = new RegExp(escapeRegex(search), 'i');
       const matchedCompanies = await Company.find({ name: searchRegex }).select('_id');
       const companyIds = matchedCompanies.map((c) => c._id);
 
@@ -138,7 +143,9 @@ export const getJobs = async (req, res, next) => {
     if (sort === 'salary') sortOption = { 'salary.max': -1 };
     if (sort === 'oldest') sortOption = { createdAt: 1 };
 
-    const skip = (Number(page) - 1) * Number(limit);
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const safeLimit = Math.min(50, Math.max(1, parseInt(limit, 10) || 12));
+    const skip = (safePage - 1) * safeLimit;
     const totalJobs = await Job.countDocuments(filter);
 
     const jobs = await Job.find(filter)
@@ -146,7 +153,7 @@ export const getJobs = async (req, res, next) => {
       .populate('postedBy', 'name')
       .sort(sortOption)
       .skip(skip)
-      .limit(Number(limit));
+      .limit(safeLimit);
 
     // If user is a student, compute match score for each job
     let studentProfile = null;
@@ -178,8 +185,8 @@ export const getJobs = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       totalJobs,
-      totalPages: Math.ceil(totalJobs / Number(limit)),
-      currentPage: Number(page),
+      totalPages: Math.ceil(totalJobs / safeLimit),
+      currentPage: safePage,
       jobs: transformedJobs,
     });
   } catch (error) {
@@ -232,8 +239,28 @@ export const updateJob = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Not authorized to edit this job' });
     }
 
-    const updates = req.body;
-    Object.assign(job, updates);
+    const allowedFields = [
+      'title',
+      'description',
+      'requirements',
+      'responsibilities',
+      'location',
+      'workMode',
+      'jobType',
+      'salary',
+      'stipend',
+      'experience',
+      'requiredSkills',
+      'preferredSkills',
+      'deadline',
+      'openings',
+      'status',
+    ];
+    allowedFields.forEach((field) => {
+      if (req.body[field] !== undefined) {
+        job[field] = req.body[field];
+      }
+    });
     await job.save();
 
     return res.status(200).json({
@@ -299,6 +326,10 @@ export const getRecruiterJobs = async (req, res, next) => {
 export const saveJob = async (req, res, next) => {
   try {
     const { jobId } = req.body;
+    const jobExists = await Job.exists({ _id: jobId });
+    if (!jobExists) {
+      return res.status(404).json({ success: false, message: 'Job not found' });
+    }
     const existing = await SavedJob.findOne({ student: req.user._id, job: jobId });
     if (existing) {
       return res.status(400).json({ success: false, message: 'Job already saved' });

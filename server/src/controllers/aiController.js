@@ -60,10 +60,12 @@ export const getSkillGapAnalysis = async (req, res, next) => {
   try {
     const { targetRole } = req.query;
     let currentSkills = [];
+    let profileTargetRole = '';
 
     if (req.user) {
       const profile = await StudentProfile.findOne({ user: req.user._id });
       if (profile) {
+        profileTargetRole = profile.targetRole || '';
         currentSkills = [
           ...(profile.skills || []),
           ...(profile.programmingLanguages || []),
@@ -72,7 +74,7 @@ export const getSkillGapAnalysis = async (req, res, next) => {
       }
     }
 
-    const roleToAnalyze = targetRole || 'Full Stack Developer';
+    const roleToAnalyze = targetRole || profileTargetRole || 'Full Stack Developer';
     const gapAnalysis = analyzeSkillGap(roleToAnalyze, currentSkills);
 
     return res.status(200).json({

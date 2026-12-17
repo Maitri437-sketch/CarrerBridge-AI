@@ -17,8 +17,8 @@ router.post('/', authorize('student'), applyToJob);
 router.get('/my-applications', authorize('student'), getStudentApplications);
 
 // Shared / recruiter routes
-router.get('/:id', getApplicationById);
 router.get('/job/:jobId', authorize('recruiter', 'admin'), getJobApplications);
+router.get('/:id', getApplicationById);
 router.patch('/:id/status', authorize('recruiter', 'admin'), updateApplicationStatus);
 
 export default router;

@@ -37,9 +37,7 @@ export const getMyResume = async (req, res, next) => {
               },
             ]
           : [],
-        skills: profile?.skills?.length
-          ? profile.skills
-          : ['JavaScript', 'React', 'Node.js', 'Express.js', 'MongoDB', 'Git', 'REST APIs'],
+        skills: profile?.skills?.length ? profile.skills : [],
         projects: profile?.projects?.length
           ? profile.projects.map((p) => ({
               title: p.title,
@@ -66,11 +64,8 @@ export const getMyResume = async (req, res, next) => {
               year: c.issueDate ? new Date(c.issueDate).getFullYear().toString() : '',
             }))
           : [],
-        achievements: [
-          'Ranked in the top 5% of department cohort for academic performance',
-          'Finalist in University Hackathon with a collaborative web application',
-        ],
-        atsScore: 82,
+        achievements: [],
+        atsScore: 70,
       });
     }
 
@@ -139,6 +134,13 @@ export const uploadExistingPdf = async (req, res, next) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'Please upload a PDF file' });
+    }
+
+    const isPdf =
+      req.file.mimetype === 'application/pdf' ||
+      req.file.originalname.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      return res.status(400).json({ success: false, message: 'Only PDF files can be parsed into resume fields' });
     }
 
     const filePath = req.file.path;

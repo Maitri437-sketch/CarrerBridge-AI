@@ -1,6 +1,7 @@
 import { Company } from '../models/Company.js';
 import { RecruiterProfile } from '../models/RecruiterProfile.js';
 import { Job } from '../models/Job.js';
+import { escapeRegex } from '../utils/regex.js';
 
 // Create Company (by recruiter or admin)
 export const createCompany = async (req, res, next) => {
@@ -11,7 +12,7 @@ export const createCompany = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Company name is required' });
     }
 
-    const existing = await Company.findOne({ name: new RegExp(`^${name.trim()}$`, 'i') });
+    const existing = await Company.findOne({ name: new RegExp(`^${escapeRegex(name.trim())}$`, 'i') });
     if (existing) {
       return res.status(409).json({ success: false, message: 'A company with this name already exists' });
     }
@@ -58,13 +59,14 @@ export const getCompanies = async (req, res, next) => {
       filter.verificationStatus = status;
     }
     if (industry) {
-      filter.industry = new RegExp(industry, 'i');
+      filter.industry = new RegExp(escapeRegex(industry), 'i');
     }
     if (search) {
+      const searchRegex = new RegExp(escapeRegex(search), 'i');
       filter.$or = [
-        { name: new RegExp(search, 'i') },
-        { industry: new RegExp(search, 'i') },
-        { location: new RegExp(search, 'i') },
+        { name: searchRegex },
+        { industry: searchRegex },
+        { location: searchRegex },
       ];
     }
 

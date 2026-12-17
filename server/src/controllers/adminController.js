@@ -6,6 +6,7 @@ import { Job } from '../models/Job.js';
 import { Application } from '../models/Application.js';
 import { Notification } from '../models/Notification.js';
 import { sendNotificationToUser } from '../services/socketService.js';
+import { escapeRegex } from '../utils/regex.js';
 
 // Admin Dashboard Analytics
 export const getAdminDashboardAnalytics = async (req, res, next) => {
@@ -93,18 +94,44 @@ export const getAdminChartsData = async (req, res, next) => {
     ]);
     const skillsData = skillsInDemand.map((s) => ({ skill: s._id, demand: s.count }));
 
-    // 6. Application Trends (Monthly simulation/data)
+    // 6. Application Trends (Real 6-month aggregation from Application timestamps)
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const currentMonth = new Date().getMonth();
-    const monthlyData = [];
+    const now = new Date();
+    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
 
+    const monthlyAgg = await Application.aggregate([
+      { $match: { appliedAt: { $gte: sixMonthsAgo } } },
+      {
+        $group: {
+          _id: { year: { $year: '$appliedAt' }, month: { $month: '$appliedAt' } },
+          applications: { $sum: 1 },
+          shortlisted: {
+            $sum: {
+              $cond: [{ $in: ['$status', ['Shortlisted', 'Interview', 'Selected']] }, 1, 0],
+            },
+          },
+          placed: {
+            $sum: { $cond: [{ $eq: ['$status', 'Selected'] }, 1, 0] },
+          },
+        },
+      },
+    ]);
+
+    const aggMap = new Map();
+    monthlyAgg.forEach((row) => {
+      aggMap.set(`${row._id.year}-${row._id.month}`, row);
+    });
+
+    const monthlyData = [];
     for (let i = 5; i >= 0; i--) {
-      const mIdx = (currentMonth - i + 12) % 12;
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${d.getMonth() + 1}`;
+      const row = aggMap.get(key);
       monthlyData.push({
-        month: monthNames[mIdx],
-        applications: Math.max(12, Math.floor(Math.random() * 45) + (5 - i) * 15),
-        shortlisted: Math.max(4, Math.floor(Math.random() * 20) + (5 - i) * 8),
-        placed: Math.max(2, Math.floor(Math.random() * 10) + (5 - i) * 4),
+        month: monthNames[d.getMonth()],
+        applications: row?.applications || 0,
+        shortlisted: row?.shortlisted || 0,
+        placed: row?.placed || 0,
       });
     }
 
@@ -133,7 +160,7 @@ export const getAllStudents = async (req, res, next) => {
     const studentUserIds = studentUsers.map((u) => u._id);
 
     const filter = { user: { $in: studentUserIds } };
-    if (branch) filter.branch = new RegExp(branch, 'i');
+    if (branch) filter.branch = new RegExp(escapeRegex(branch), 'i');
     if (graduationYear) filter.graduationYear = Number(graduationYear);
 
     const profiles = await StudentProfile.find(filter).populate('user', 'name email avatar isActive createdAt');
@@ -250,7 +277,7 @@ export const verifyCompany = async (req, res, next) => {
     company.verificationStatus = status;
     company.verifiedBy = req.user._id;
     company.verifiedAt = new Date();
-    if (rejectionReason) company.rejectionReason = rejectionReason;
+    company.rejectionReason = status === 'Verified' ? '' : (rejectionReason || company.rejectionReason || '');
 
     await company.save();
 
@@ -336,6 +363,108 @@ export const getAllApplications = async (req, res, next) => {
       success: true,
       count: applications.length,
       applications,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Role-scoped Analytics Overview & Trends (admin gets platform-wide; recruiter gets own jobs)
+export const getScopedAnalyticsOverview = async (req, res, next) => {
+  if (req.user.role === 'admin') {
+    return getAdminDashboardAnalytics(req, res, next);
+  }
+  try {
+    const recruiterJobs = await Job.find({ postedBy: req.user._id }).select('_id status jobType');
+    const jobIds = recruiterJobs.map((j) => j._id);
+    const totalJobs = recruiterJobs.filter((j) => j.jobType === 'Full-time').length;
+    const totalInternships = recruiterJobs.filter((j) => j.jobType === 'Internship').length;
+    const activeJobs = recruiterJobs.filter((j) => j.status === 'Active').length;
+    const totalApplications = await Application.countDocuments({ job: { $in: jobIds } });
+    const selectedStudents = await Application.countDocuments({ job: { $in: jobIds }, status: 'Selected' });
+    const activeApplications = await Application.countDocuments({
+      job: { $in: jobIds },
+      status: { $in: ['Applied', 'Under Review', 'Shortlisted', 'Interview'] },
+    });
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalJobs,
+        totalInternships,
+        activeJobs,
+        totalApplications,
+        selectedStudents,
+        activeApplications,
+        selectionRate: totalApplications > 0 ? Math.round((selectedStudents / totalApplications) * 100) : 0,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getScopedAnalyticsTrends = async (req, res, next) => {
+  if (req.user.role === 'admin') {
+    return getAdminChartsData(req, res, next);
+  }
+  try {
+    const recruiterJobs = await Job.find({ postedBy: req.user._id }).select('_id');
+    const jobIds = recruiterJobs.map((j) => j._id);
+
+    const statusCounts = await Application.aggregate([
+      { $match: { job: { $in: jobIds } } },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]);
+    const statusData = statusCounts.map((s) => ({ name: s._id, value: s.count }));
+
+    const jobTypeCounts = await Job.aggregate([
+      { $match: { _id: { $in: jobIds } } },
+      { $group: { _id: '$jobType', count: { $sum: 1 } } },
+    ]);
+    const jobTypeData = jobTypeCounts.map((j) => ({ name: j._id, value: j.count }));
+
+    const skillsInDemand = await Job.aggregate([
+      { $match: { _id: { $in: jobIds } } },
+      { $unwind: '$requiredSkills' },
+      { $group: { _id: '$requiredSkills', count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+      { $limit: 8 },
+    ]);
+    const skillsData = skillsInDemand.map((s) => ({ skill: s._id, demand: s.count }));
+
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const now = new Date();
+    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const monthlyAgg = await Application.aggregate([
+      { $match: { job: { $in: jobIds }, appliedAt: { $gte: sixMonthsAgo } } },
+      {
+        $group: {
+          _id: { year: { $year: '$appliedAt' }, month: { $month: '$appliedAt' } },
+          applications: { $sum: 1 },
+          shortlisted: {
+            $sum: { $cond: [{ $in: ['$status', ['Shortlisted', 'Interview', 'Selected']] }, 1, 0] },
+          },
+          placed: { $sum: { $cond: [{ $eq: ['$status', 'Selected'] }, 1, 0] } },
+        },
+      },
+    ]);
+    const aggMap = new Map(monthlyAgg.map((r) => [`${r._id.year}-${r._id.month}`, r]));
+    const monthlyData = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const row = aggMap.get(`${d.getFullYear()}-${d.getMonth() + 1}`);
+      monthlyData.push({
+        month: monthNames[d.getMonth()],
+        applications: row?.applications || 0,
+        shortlisted: row?.shortlisted || 0,
+        placed: row?.placed || 0,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      charts: { statusData, jobTypeData, skillsData, monthlyData, branchData: [], industryData: [] },
     });
   } catch (error) {
     next(error);

@@ -1,6 +1,14 @@
 export const errorHandler = (err, req, res, next) => {
   console.error(`[Error] ${req.method} ${req.originalUrl}:`, err);
 
+  // Mongoose invalid ObjectId error
+  if (err.name === 'CastError') {
+    return res.status(400).json({
+      success: false,
+      message: `Invalid ${err.path || 'resource'} identifier`,
+    });
+  }
+
   // Mongoose validation error
   if (err.name === 'ValidationError') {
     const messages = Object.values(err.errors).map((val) => val.message);

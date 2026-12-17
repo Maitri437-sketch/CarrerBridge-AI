@@ -785,6 +785,7 @@ const seed = async () => {
     }));
 
     const createdJobs = await Job.insertMany(allJobsToInsert);
+    const companyNameMap = new Map(companies.map((c) => [c._id.toString(), c.name]));
     console.log(`[Seed] 15 Full-Time Jobs + 10 Internships created (Total: ${createdJobs.length}).`);
 
     // 7. Create Sample Applications with varied statuses
@@ -815,7 +816,7 @@ const seed = async () => {
           studentProfile: profile._id,
           status,
           resumeUrl: profile.resumeUrl || '/uploads/sample-resume.pdf',
-          coverLetter: `I am enthusiastic about the ${job.title} position at ${job.company.name}. My academic background and hands-on skills in ${profile.skills.slice(0, 3).join(', ')} align closely with your requirements.`,
+          coverLetter: `I am enthusiastic about the ${job.title} position at ${companyNameMap.get(job.company.toString()) || 'your company'}. My academic background and hands-on skills in ${profile.skills.slice(0, 3).join(', ')} align closely with your requirements.`,
           matchScore: match.matchScore,
           matchDetails: {
             skillScore: Math.round(match.matchScore * 0.7),

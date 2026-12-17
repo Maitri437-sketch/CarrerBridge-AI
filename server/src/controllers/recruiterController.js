@@ -6,6 +6,7 @@ import { StudentProfile } from '../models/StudentProfile.js';
 import { Interview } from '../models/Interview.js';
 import { User } from '../models/User.js';
 import { calculateJobMatch } from '../services/aiService.js';
+import { escapeRegex } from '../utils/regex.js';
 
 // Get Recruiter Profile
 export const getRecruiterProfile = async (req, res, next) => {
@@ -111,25 +112,31 @@ export const searchCandidates = async (req, res, next) => {
       filter.cgpa = { $gte: Number(minCgpa) };
     }
     if (degree) {
-      filter.degree = new RegExp(degree, 'i');
+      filter.degree = new RegExp(escapeRegex(degree), 'i');
     }
     if (branch) {
-      filter.branch = new RegExp(branch, 'i');
+      filter.branch = new RegExp(escapeRegex(branch), 'i');
     }
     if (graduationYear) {
       filter.graduationYear = Number(graduationYear);
     }
     if (location) {
-      filter.college = new RegExp(location, 'i');
+      filter.college = new RegExp(escapeRegex(location), 'i');
     }
 
     if (skills) {
-      const skillsArray = skills.split(',').map((s) => new RegExp(s.trim(), 'i'));
-      filter.$or = [
-        { skills: { $in: skillsArray } },
-        { programmingLanguages: { $in: skillsArray } },
-        { tools: { $in: skillsArray } },
-      ];
+      const skillsArray = skills
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => new RegExp(escapeRegex(s), 'i'));
+      if (skillsArray.length > 0) {
+        filter.$or = [
+          { skills: { $in: skillsArray } },
+          { programmingLanguages: { $in: skillsArray } },
+          { tools: { $in: skillsArray } },
+        ];
+      }
     }
 
     let candidates = await StudentProfile.find(filter)
@@ -168,6 +175,10 @@ export const aiAnalyzeCandidates = async (req, res, next) => {
 
     if (!job) {
       return res.status(404).json({ success: false, message: 'Job not found' });
+    }
+
+    if (req.user.role !== 'admin' && job.postedBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to analyze candidates for this job' });
     }
 
     // Get all applicants for this job

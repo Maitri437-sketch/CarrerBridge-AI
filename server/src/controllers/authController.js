@@ -5,6 +5,7 @@ import { Company } from '../models/Company.js';
 import { PasswordResetToken } from '../models/PasswordResetToken.js';
 import { generateToken } from '../config/jwt.js';
 import { sendWelcomeEmail, sendPasswordResetEmail } from '../services/emailService.js';
+import { escapeRegex } from '../utils/regex.js';
 import crypto from 'crypto';
 
 // Register User (Student or Recruiter only - Admin cannot register publicly)
@@ -51,21 +52,23 @@ export const register = async (req, res, next) => {
       });
     } else if (role === 'recruiter') {
       let company = null;
+      let isCompanyAdmin = false;
       if (companyName) {
-        company = await Company.findOne({ name: new RegExp(`^${companyName.trim()}$`, 'i') });
+        company = await Company.findOne({ name: new RegExp(`^${escapeRegex(companyName.trim())}$`, 'i') });
         if (!company) {
           company = await Company.create({
             name: companyName.trim(),
             createdBy: user._id,
             verificationStatus: 'Pending',
           });
+          isCompanyAdmin = true;
         }
       }
       await RecruiterProfile.create({
         user: user._id,
         company: company ? company._id : null,
         designation: designation || 'Technical Recruiter',
-        isCompanyAdmin: true,
+        isCompanyAdmin,
       });
     }
 
@@ -263,7 +266,7 @@ export const forgotPassword = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Password reset link sent to your email.',
+      message: 'If that email is registered, a password reset link has been sent.',
     });
   } catch (error) {
     next(error);

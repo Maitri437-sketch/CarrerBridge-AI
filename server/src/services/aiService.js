@@ -115,7 +115,7 @@ export const analyzeResumeFallback = (text = '', structuredData = null) => {
   }
 
   const finalScore = Math.min(98, Math.max(45, score));
-  const atsCompatibility = Math.min(95, Math.max(50, finalScore - 4 + Math.floor(Math.random() * 8)));
+  const atsCompatibility = Math.min(96, Math.max(48, finalScore - 2));
 
   const recommendedKeywords = ['REST APIs', 'Git', 'Agile', 'Unit Testing', 'CI/CD', 'Cloud Deployment']
     .filter((kw) => !detectedSkills.map((s) => s.toLowerCase()).includes(kw.toLowerCase()));
@@ -188,6 +188,17 @@ ${JSON.stringify(structuredData || {}).slice(0, 1000)}
   }
 };
 
+const skillsMatch = (a = '', b = '') => {
+  const s1 = a.trim().toLowerCase();
+  const s2 = b.trim().toLowerCase();
+  if (!s1 || !s2) return false;
+  if (s1 === s2) return true;
+  // Require minimum length 3 for substring containment so "c" or "r" don't match "react"
+  if (s1.length >= 3 && s2.includes(s1)) return true;
+  if (s2.length >= 3 && s1.includes(s2)) return true;
+  return false;
+};
+
 // Calculate Match Score between Job and Candidate Profile
 export const calculateJobMatch = (job, studentProfile, resumeText = '') => {
   if (!job || !studentProfile) {
@@ -221,7 +232,7 @@ export const calculateJobMatch = (job, studentProfile, resumeText = '') => {
   jobRequired.forEach((req) => {
     let found = false;
     for (const studentSkill of studentSkills) {
-      if (studentSkill.includes(req) || req.includes(studentSkill)) {
+      if (skillsMatch(studentSkill, req)) {
         found = true;
         break;
       }
@@ -299,7 +310,7 @@ export const analyzeSkillGap = (targetRole = 'Full Stack Developer', currentSkil
   const missing = [];
 
   requiredSkills.forEach((req) => {
-    const isMatched = normalizedCurrent.some((cur) => cur.includes(req.toLowerCase()) || req.toLowerCase().includes(cur));
+    const isMatched = normalizedCurrent.some((cur) => skillsMatch(cur, req));
     if (isMatched) {
       matched.push(req);
     } else {

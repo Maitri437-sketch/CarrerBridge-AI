@@ -63,14 +63,26 @@ export const updateStudentProfile = async (req, res, next) => {
     if (college !== undefined) profile.college = college;
     if (degree !== undefined) profile.degree = degree;
     if (branch !== undefined) profile.branch = branch;
-    if (graduationYear !== undefined) profile.graduationYear = Number(graduationYear) || undefined;
-    if (cgpa !== undefined) profile.cgpa = Number(cgpa) || undefined;
-    if (skills !== undefined) profile.skills = Array.isArray(skills) ? skills : skills.split(',').map((s) => s.trim());
+    if (graduationYear !== undefined) {
+      profile.graduationYear = graduationYear === '' || graduationYear === null ? undefined : Number(graduationYear);
+    }
+    if (cgpa !== undefined) {
+      profile.cgpa = cgpa === '' || cgpa === null ? undefined : Number(cgpa);
+    }
+    if (skills !== undefined) {
+      profile.skills = (Array.isArray(skills) ? skills : skills.split(','))
+        .map((s) => String(s).trim())
+        .filter(Boolean);
+    }
     if (programmingLanguages !== undefined) {
-      profile.programmingLanguages = Array.isArray(programmingLanguages) ? programmingLanguages : programmingLanguages.split(',').map((s) => s.trim());
+      profile.programmingLanguages = (Array.isArray(programmingLanguages) ? programmingLanguages : programmingLanguages.split(','))
+        .map((s) => String(s).trim())
+        .filter(Boolean);
     }
     if (tools !== undefined) {
-      profile.tools = Array.isArray(tools) ? tools : tools.split(',').map((s) => s.trim());
+      profile.tools = (Array.isArray(tools) ? tools : tools.split(','))
+        .map((s) => String(s).trim())
+        .filter(Boolean);
     }
     if (certifications !== undefined) profile.certifications = certifications;
     if (projects !== undefined) profile.projects = projects;

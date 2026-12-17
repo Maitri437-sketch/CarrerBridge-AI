@@ -36,6 +36,10 @@ export const scheduleInterview = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
 
+    if (req.user.role !== 'admin' && application.job?.postedBy?.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to schedule interviews for this job' });
+    }
+
     const interview = await Interview.create({
       application: applicationId,
       job: application.job._id,
@@ -134,6 +138,10 @@ export const updateInterview = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Interview not found' });
     }
 
+    if (req.user.role !== 'admin' && interview.recruiter.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to update this interview' });
+    }
+
     const { status, scheduledDate, scheduledTime, meetingLink, notes, feedback } = req.body;
 
     if (status) interview.status = status;
@@ -144,6 +152,18 @@ export const updateInterview = async (req, res, next) => {
     if (feedback !== undefined) interview.feedback = feedback;
 
     await interview.save();
+
+    if (status || scheduledDate || scheduledTime) {
+      const notif = await Notification.create({
+        recipient: interview.candidate,
+        sender: req.user._id,
+        type: 'interview_scheduled',
+        title: `Interview ${interview.status}`,
+        message: `Your interview for "${interview.job?.title || 'the position'}" was updated (${interview.status}) for ${new Date(interview.scheduledDate).toLocaleDateString()} at ${interview.scheduledTime}.`,
+        link: '/student/interviews',
+      });
+      sendNotificationToUser(interview.candidate, notif);
+    }
 
     return res.status(200).json({
       success: true,

@@ -19,8 +19,12 @@ export const applyToJob = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Job not found' });
     }
 
-    if (job.status !== 'Active') {
+    if (job.status !== 'Active' || job.approvalStatus !== 'Approved') {
       return res.status(400).json({ success: false, message: 'This job is no longer accepting applications' });
+    }
+
+    if (job.deadline && new Date(job.deadline) < new Date()) {
+      return res.status(400).json({ success: false, message: 'Application deadline for this position has passed' });
     }
 
     const existingApplication = await Application.findOne({ job: jobId, student: studentId });
@@ -141,6 +145,12 @@ export const getApplicationById = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
 
+    const isStudentOwner = application.student?._id?.toString() === req.user._id.toString();
+    const isJobOwner = application.job?.postedBy?.toString() === req.user._id.toString();
+    if (req.user.role !== 'admin' && !isStudentOwner && !isJobOwner) {
+      return res.status(403).json({ success: false, message: 'Not authorized to view this application' });
+    }
+
     const interview = await Interview.findOne({ application: application._id }).populate('recruiter', 'name email');
 
     return res.status(200).json({
@@ -158,6 +168,15 @@ export const getJobApplications = async (req, res, next) => {
   try {
     const { jobId } = req.params;
     const { status } = req.query;
+
+    const job = await Job.findById(jobId).select('postedBy');
+    if (!job) {
+      return res.status(404).json({ success: false, message: 'Job not found' });
+    }
+
+    if (req.user.role !== 'admin' && job.postedBy.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to view applicants for this job' });
+    }
 
     const filter = { job: jobId };
     if (status) {
@@ -197,6 +216,10 @@ export const updateApplicationStatus = async (req, res, next) => {
 
     if (!application) {
       return res.status(404).json({ success: false, message: 'Application not found' });
+    }
+
+    if (req.user.role !== 'admin' && application.job?.postedBy?.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to update this application' });
     }
 
     application.status = status;
